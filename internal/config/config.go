@@ -275,7 +275,7 @@ func DefaultConfig() AppConfig {
 		Updates: UpdateConfig{
 			AutoCheck:          true,
 			IncludePrereleases: false,
-			GitHubRepo:         "",
+			GitHubRepo:         "ctzcs/Wob",
 		},
 		Providers: []Provider{
 			{
@@ -379,6 +379,9 @@ func (c *AppConfig) Normalize() error {
 		c.Translation.MaxHistory = 200
 	}
 	c.Updates.GitHubRepo = normalizeGitHubRepo(c.Updates.GitHubRepo)
+	if c.Updates.GitHubRepo == "" {
+		c.Updates.GitHubRepo = "ctzcs/Wob"
+	}
 
 	seen := make(map[string]bool, len(c.Providers))
 	for i := range c.Providers {
