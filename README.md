@@ -21,6 +21,11 @@
   - **可选鼠标划词悬浮小图标**：纯 Go Win32 低级鼠标钩子（`WH_MOUSE_LL`），不抢占目标窗口焦点（`DisableFocus` + `ShowInactive`），支持进程黑名单与托盘一键开关
   - **智能中英互译 + 单词词典模式**：自动识别语言并在源/目标语言相同时自动反转；单词自动输出音标、词性与例句
   - **系统托盘常驻、单实例保护、开机自启、本地翻译历史**
+  - **版本管理与应用内自动更新**：支持 MyGo 原生签名增量更新，也支持直接配置 GitHub 仓库通过 Releases 检查、带进度下载并自动替换/启动安装程序更新
+
+## 发布新版本 (GitHub Actions)
+
+推送 `v*` 标签（如 `git tag v0.2.0 && git push origin v0.2.0`）会自动触发 `.github/workflows/release.yml` 构建 Windows 独立版 `Wob.exe` 与安装程序并发布到 GitHub Releases。
 
 ## 开发与构建
 

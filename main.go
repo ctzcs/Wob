@@ -8,11 +8,17 @@ import (
 	"github.com/egoist/mygo"
 
 	"wob/internal/app"
+	"wob/internal/updater"
+	"wob/internal/version"
 )
 
 func main() {
 	mygo.App.SetName("Wob")
-	mygo.App.SetVersion("0.1.0")
+	mygo.App.SetVersion(version.AppVersion)
+
+	if os.Getenv("MYGO_GENERATE") == "" {
+		updater.CleanupPreviousBinary()
+	}
 
 	// When `mygo generate` runs with MYGO_GENERATE set, App.Run writes src/mygo.ts
 	// and exits without opening windows. Avoid side effects before WhenReady.
@@ -25,6 +31,7 @@ func main() {
 	mygo.BindAs("Translator", app.NewTranslatorService(mgr))
 	mygo.BindAs("Settings", app.NewSettingsService(mgr))
 	mygo.BindAs("History", app.NewHistoryService(mgr))
+	mygo.BindAs("Updates", app.NewUpdatesService(mgr))
 	mygo.BindWindowControls()
 
 	if os.Getenv("MYGO_GENERATE") == "" {

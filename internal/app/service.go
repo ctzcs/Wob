@@ -8,6 +8,7 @@ import (
 
 	"wob/internal/ai"
 	"wob/internal/config"
+	"wob/internal/updater"
 )
 
 // Typed events emitted from Go to web pages (auto-exported to src/mygo.ts by `mygo generate`).
@@ -18,6 +19,12 @@ var (
 	TranslationStreamEvent = mygo.NewEvent[ai.StreamEvent]("translation:stream")
 	// ConfigChangedEvent broadcasts configuration updates across windows.
 	ConfigChangedEvent = mygo.NewEvent[config.AppConfig]("config:changed")
+	// UpdateProgressEvent streams download and installation progress during in-app updates.
+	UpdateProgressEvent = mygo.NewEvent[updater.UpdateProgress]("update:progress")
+	// UpdateAvailableEvent notifies pages when a newer release is discovered.
+	UpdateAvailableEvent = mygo.NewEvent[updater.UpdateInfo]("update:available")
+	// NavigateTabEvent requests the main window to switch to a specific tab (e.g. "updates").
+	NavigateTabEvent = mygo.NewEvent[string]("app:navigate-tab")
 )
 
 // TranslatorService exposes translation and window interaction methods to the frontend.
@@ -165,4 +172,39 @@ func (s *HistoryService) Delete(id string) error {
 // Clear removes all saved translation history.
 func (s *HistoryService) Clear() error {
 	return s.mgr.history.Clear()
+}
+
+// UpdatesService exposes version metadata and in-app update actions to the frontend.
+type UpdatesService struct {
+	mgr *Manager
+}
+
+// NewUpdatesService constructs the bound Updates service.
+func NewUpdatesService(mgr *Manager) *UpdatesService {
+	return &UpdatesService{mgr: mgr}
+}
+
+// AppInfo returns current app version, runtime details, and updater mode.
+func (s *UpdatesService) AppInfo() updater.AppInfo {
+	return s.mgr.AppInfo()
+}
+
+// Check queries for a newer Wob release.
+func (s *UpdatesService) Check(ctx context.Context) (updater.UpdateInfo, error) {
+	return s.mgr.CheckForUpdates(ctx)
+}
+
+// Install downloads and installs the pending update, emitting update:progress events.
+func (s *UpdatesService) Install(ctx context.Context) (updater.InstallResult, error) {
+	return s.mgr.InstallUpdate(ctx)
+}
+
+// Relaunch restarts Wob to activate an installed signed update.
+func (s *UpdatesService) Relaunch() {
+	mygo.App.Relaunch()
+}
+
+// OpenExternal opens a release URL in the user's default browser.
+func (s *UpdatesService) OpenExternal(url string) error {
+	return mygo.Shell.OpenExternal(url)
 }

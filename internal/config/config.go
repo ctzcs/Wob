@@ -97,12 +97,20 @@ type TranslationConfig struct {
 	MaxHistory      int             `json:"maxHistory"`
 }
 
+// UpdateConfig controls in-app version checking and update source settings.
+type UpdateConfig struct {
+	AutoCheck          bool   `json:"autoCheck"`
+	IncludePrereleases bool   `json:"includePrereleases"`
+	GitHubRepo         string `json:"githubRepo"` // Optional "owner/repo" for GitHub Releases fallback
+}
+
 // AppConfig is the full persisted configuration for Wob.
 type AppConfig struct {
 	Version     int               `json:"version"`
 	Theme       ThemeMode         `json:"theme"`
 	Triggers    TriggerConfig     `json:"triggers"`
 	Translation TranslationConfig `json:"translation"`
+	Updates     UpdateConfig      `json:"updates"`
 	Providers   []Provider        `json:"providers"`
 }
 
@@ -264,6 +272,11 @@ func DefaultConfig() AppConfig {
 			EnableWordMode:  true,
 			MaxHistory:      200,
 		},
+		Updates: UpdateConfig{
+			AutoCheck:          true,
+			IncludePrereleases: false,
+			GitHubRepo:         "",
+		},
 		Providers: []Provider{
 			{
 				ID:          "deepseek-default",
@@ -365,6 +378,7 @@ func (c *AppConfig) Normalize() error {
 	if c.Translation.MaxHistory <= 0 {
 		c.Translation.MaxHistory = 200
 	}
+	c.Updates.GitHubRepo = normalizeGitHubRepo(c.Updates.GitHubRepo)
 
 	seen := make(map[string]bool, len(c.Providers))
 	for i := range c.Providers {
@@ -417,4 +431,14 @@ func (c AppConfig) EnabledProviders() []Provider {
 		}
 	}
 	return out
+}
+
+func normalizeGitHubRepo(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimPrefix(s, "https://github.com/")
+	s = strings.TrimPrefix(s, "http://github.com/")
+	s = strings.TrimPrefix(s, "github.com/")
+	s = strings.TrimSuffix(s, ".git")
+	s = strings.Trim(s, "/")
+	return s
 }

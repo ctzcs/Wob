@@ -15,6 +15,7 @@ import (
 
 	"wob/internal/ai"
 	"wob/internal/config"
+	"wob/internal/updater"
 	"wob/internal/winapi"
 )
 
@@ -35,6 +36,7 @@ type Manager struct {
 	store      *config.Store
 	history    *HistoryStore
 	aggregator *ai.Aggregator
+	updater    *updater.Engine
 
 	mu                 sync.Mutex
 	mainWin            *mygo.Window
@@ -74,6 +76,7 @@ func NewManager(dataDir string) (*Manager, error) {
 		store:           store,
 		history:         history,
 		aggregator:      ai.NewAggregator(),
+		updater:         updater.NewEngine(),
 		selfProcessName: selfExe,
 		activeSessions:  make(map[string]context.CancelFunc),
 	}
@@ -100,10 +103,11 @@ func (m *Manager) InitDesktop() {
 	})
 
 	iconPNG := RenderAppIconPNG(64)
+	appVer := updater.CurrentVersion()
 
 	// Main Settings & Workbench window
 	mainWin := mygo.NewWindow(mygo.WindowOptions{
-		Title:           "Wob — AI 划词翻译",
+		Title:           fmt.Sprintf("Wob v%s — AI 划词翻译", appVer),
 		URL:             "/",
 		Width:           1000,
 		Height:          700,
@@ -216,6 +220,12 @@ func (m *Manager) InitDesktop() {
 		},
 		mygo.Separator(),
 		hoverItem,
+		{
+			Label: fmt.Sprintf("检查更新 (v%s)...", appVer),
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				go m.OpenUpdatesTab()
+			},
+		},
 		mygo.Separator(),
 		{
 			Label: "退出 Wob",
@@ -226,7 +236,7 @@ func (m *Manager) InitDesktop() {
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID:      "wob-tray",
 		Icon:    iconPNG,
-		ToolTip: "Wob — AI 划词翻译",
+		ToolTip: fmt.Sprintf("Wob v%s — AI 划词翻译", appVer),
 		Menu:    trayMenu,
 	})
 	if err != nil {
@@ -247,6 +257,19 @@ func (m *Manager) InitDesktop() {
 
 	if err := m.applyRuntimeConfig(cfg); err != nil {
 		log.Printf("apply initial runtime config warning: %v", err)
+	}
+
+	// Background silent update check 5s after startup when enabled and configured.
+	if cfg.Updates.AutoCheck && (mygo.Updater.Enabled() || cfg.Updates.GitHubRepo != "") {
+		go func() {
+			time.Sleep(5 * time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			info, err := m.CheckForUpdates(ctx)
+			if err == nil && info.Available {
+				_ = UpdateAvailableEvent.Broadcast(info)
+			}
+		}()
 	}
 }
 
@@ -692,6 +715,40 @@ func (m *Manager) CancelSession(sessionID string) {
 func (m *Manager) nextSessionID() string {
 	n := m.sessionSeq.Add(1)
 	return fmt.Sprintf("s-%d-%d", time.Now().UnixMilli(), n)
+}
+
+// OpenUpdatesTab brings up the main window on the About & Updates tab.
+func (m *Manager) OpenUpdatesTab() {
+	m.ShowMainWindow()
+	m.mu.Lock()
+	win := m.mainWin
+	m.mu.Unlock()
+	if win != nil {
+		_ = NavigateTabEvent.Emit(win, "updates")
+	}
+}
+
+// AppInfo returns current app version and updater status.
+func (m *Manager) AppInfo() updater.AppInfo {
+	cfg := m.store.Get()
+	return m.updater.Info(cfg.Updates.GitHubRepo)
+}
+
+// CheckForUpdates checks MyGo signed feed or configured GitHub Releases.
+func (m *Manager) CheckForUpdates(ctx context.Context) (updater.UpdateInfo, error) {
+	cfg := m.store.Get()
+	info, err := m.updater.Check(ctx, cfg.Updates.GitHubRepo, cfg.Updates.IncludePrereleases)
+	if err == nil && info.Available {
+		_ = UpdateAvailableEvent.Broadcast(info)
+	}
+	return info, err
+}
+
+// InstallUpdate downloads and installs the pending update, broadcasting progress.
+func (m *Manager) InstallUpdate(ctx context.Context) (updater.InstallResult, error) {
+	return m.updater.Install(ctx, func(p updater.UpdateProgress) {
+		_ = UpdateProgressEvent.Broadcast(p)
+	})
 }
 
 // CaptureMouseResult holds the bound mouse button and the underlying Win32 signal observed.

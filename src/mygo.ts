@@ -11,7 +11,18 @@ export interface AppConfig {
   theme: ThemeMode;
   triggers: TriggerConfig;
   translation: TranslationConfig;
+  updates: UpdateConfig;
   providers: Provider[];
+}
+
+export interface AppInfo {
+  version: string;
+  os: string;
+  arch: string;
+  goVersion: string;
+  mode: UpdateMode;
+  signedEnabled: boolean;
+  rolledBackFrom?: string;
 }
 
 /** CaptureMouseResult holds the bound mouse button and the underlying Win32 signal observed. */
@@ -37,6 +48,13 @@ export interface HistoryEntry {
   sourceLang: string;
   effectiveTarget: string;
   results: ProviderResult[];
+}
+
+export interface InstallResult {
+  installedVersion: string;
+  needsRelaunch: boolean;
+  installerStarted: boolean;
+  message: string;
 }
 
 export interface LanguageOption {
@@ -161,6 +179,35 @@ export interface TriggerConfig {
   launchAtLogin: boolean;
 }
 
+export interface UpdateConfig {
+  autoCheck: boolean;
+  includePrereleases: boolean;
+  githubRepo: string;
+}
+
+export interface UpdateInfo {
+  available: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  notes: string;
+  publishedAt?: string;
+  releaseUrl?: string;
+  assetName?: string;
+  assetSize?: number;
+  mode: UpdateMode;
+  canAutoInstall: boolean;
+}
+
+export type UpdateMode = string;
+
+export interface UpdateProgress {
+  stage: string;
+  downloaded: number;
+  total: number;
+  percent: number;
+  message?: string;
+}
+
 // ---- Services ----
 
 /** TranslatorService exposes translation and window interaction methods to the frontend. */
@@ -217,6 +264,20 @@ export const History = {
   list: bind<[string, number], HistoryEntry[]>("History.List", (query: string, limit: number) => [query, limit]),
 } as const;
 
+/** UpdatesService exposes version metadata and in-app update actions to the frontend. */
+export const Updates = {
+  /** AppInfo returns current app version, runtime details, and updater mode. */
+  appInfo: bind<[], AppInfo>("Updates.AppInfo", () => []),
+  /** Check queries for a newer Wob release. */
+  check: bind<[], UpdateInfo>("Updates.Check", () => []),
+  /** Install downloads and installs the pending update, emitting update:progress events. */
+  install: bind<[], InstallResult>("Updates.Install", () => []),
+  /** OpenExternal opens a release URL in the user's default browser. */
+  openExternal: bind<[string], void>("Updates.OpenExternal", (url: string) => [url]),
+  /** Relaunch restarts Wob to activate an installed signed update. */
+  relaunch: bind<[], void>("Updates.Relaunch", () => []),
+} as const;
+
 // ---- Events ----
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
@@ -227,4 +288,10 @@ export const events = {
   translationStream: event<StreamEvent>("translation:stream"),
   /** ConfigChangedEvent broadcasts configuration updates across windows. */
   configChanged: event<AppConfig>("config:changed"),
+  /** UpdateProgressEvent streams download and installation progress during in-app updates. */
+  updateProgress: event<UpdateProgress>("update:progress"),
+  /** UpdateAvailableEvent notifies pages when a newer release is discovered. */
+  updateAvailable: event<UpdateInfo>("update:available"),
+  /** NavigateTabEvent requests the main window to switch to a specific tab (e.g. "updates"). */
+  appNavigateTab: event<string>("app:navigate-tab"),
 } as const;

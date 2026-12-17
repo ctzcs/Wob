@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build & Publish Windows Release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run Go tests and TypeScript check
+        run: |
+          go test -v ./...
+          npm run typecheck
+
+      - name: Sync tag version into build
+        shell: pwsh
+        run: |
+          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
+          Write-Host "Building Wob version $ver"
+          $mygo = Get-Content mygo.json -Raw | ConvertFrom-Json
+          $mygo.version = $ver
+          $mygo | ConvertTo-Json -Depth 10 | Set-Content mygo.json -Encoding UTF8
+          (Get-Content internal/version/version.go -Raw) -replace 'AppVersion = "[^"]+"', "AppVersion = `"$ver`"" | Set-Content internal/version/version.go -Encoding UTF8
+
+      - name: Build Windows binary and installer
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: go tool mygo build -platform windows/amd64
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $files = Get-ChildItem build/windows-amd64/* -File | Select-Object -ExpandProperty FullName
+          if (gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null) {
+            gh release upload $tag $files --clobber --repo $env:GITHUB_REPOSITORY
+          } else {
+            gh release create $tag $files --repo $env:GITHUB_REPOSITORY --title "Wob $tag" --generate-notes
+          }

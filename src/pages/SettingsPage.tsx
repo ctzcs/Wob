@@ -5,15 +5,20 @@ import {
   Bot,
   Check,
   Copy,
+  Download,
   ExternalLink,
   History as HistoryIcon,
+  Info,
   Keyboard,
   Languages,
   Layers,
+  Loader2,
   MousePointerClick,
   Pencil,
   Play,
   Plus,
+  RefreshCw,
+  RotateCcw,
   Search,
   ShieldAlert,
   Sliders,
@@ -24,22 +29,34 @@ import {
   History,
   Settings,
   Translator,
+  Updates,
   events,
   type AggregationMode,
   type AppConfig,
+  type AppInfo,
   type HistoryEntry,
+  type InstallResult,
   type LanguageOption,
   type MouseTriggerButton,
   type Provider,
   type ProviderPreset,
   type ThemeMode,
+  type UpdateInfo,
+  type UpdateProgress,
 } from "../mygo";
 import { ProviderCard } from "../components/ProviderCard";
 import { ProviderEditorModal } from "../components/ProviderEditorModal";
 import { useTranslationSession } from "../hooks/useTranslationSession";
 import { protocolShortLabel } from "../lib/protocols";
 
-type TabKey = "workbench" | "providers" | "triggers" | "translation" | "history";
+type TabKey = "workbench" | "providers" | "triggers" | "translation" | "history" | "updates";
+
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 function mouseButtonLabel(btn: MouseTriggerButton): string {
   switch (btn) {
@@ -84,6 +101,15 @@ export function SettingsPage() {
   const [capturingMouseBtn, setCapturingMouseBtn] = useState(false);
   const captureAbortRef = useRef<AbortController | null>(null);
 
+  // Version & updater state
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateErr, setUpdateErr] = useState("");
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
+  const [installResult, setInstallResult] = useState<InstallResult | null>(null);
+
   const showToast = (msg: string, error = false) => {
     setToast({ msg, error });
     setTimeout(() => {
@@ -97,11 +123,13 @@ export function SettingsPage() {
       Settings.presets(),
       Translator.languages(),
       Settings.configPath(),
-    ]).then(([cfg, presetList, langs, path]) => {
+      Updates.appInfo(),
+    ]).then(([cfg, presetList, langs, path, info]) => {
       setConfig(cfg);
       setPresets(presetList);
       setLanguages(langs);
       setConfigPath(path);
+      setAppInfo(info);
       setWbSource(cfg.translation.sourceLang);
       setWbTarget(cfg.translation.targetLang);
       setWbMode(cfg.translation.aggregationMode);
@@ -113,10 +141,28 @@ export function SettingsPage() {
       setTab(hasReadyProvider ? "workbench" : "providers");
     });
 
-    return events.configChanged.on((nextCfg) => {
+    const offCfg = events.configChanged.on((nextCfg) => {
       setConfig(nextCfg);
       setBlacklistText(nextCfg.triggers.processBlacklist.join("\n"));
+      void Updates.appInfo().then(setAppInfo);
     });
+    const offAvail = events.updateAvailable.on((info) => {
+      setUpdateInfo(info);
+    });
+    const offProg = events.updateProgress.on((prog) => {
+      setUpdateProgress(prog);
+    });
+    const offNav = events.appNavigateTab.on((targetTab) => {
+      if (targetTab === "updates") {
+        setTab("updates");
+      }
+    });
+    return () => {
+      offCfg();
+      offAvail();
+      offProg();
+      offNav();
+    };
   }, []);
 
   useEffect(() => {
@@ -231,6 +277,50 @@ export function SettingsPage() {
     }
   };
 
+  const handleCheckUpdates = async () => {
+    setCheckingUpdate(true);
+    setUpdateErr("");
+    setInstallResult(null);
+    setUpdateProgress(null);
+    try {
+      // Save any edited GitHub repo / update toggles before checking
+      if (config) {
+        const saved = await Settings.saveConfig(config);
+        setConfig(saved);
+      }
+      const info = await Updates.check();
+      setUpdateInfo(info);
+      if (info.available) {
+        showToast(`发现新版本 v${info.latestVersion}`);
+      } else {
+        showToast(`当前已是最新版本 v${info.currentVersion}`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setUpdateErr(msg);
+      showToast(msg, true);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    setInstallingUpdate(true);
+    setUpdateErr("");
+    setInstallResult(null);
+    try {
+      const res = await Updates.install();
+      setInstallResult(res);
+      showToast(res.message);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setUpdateErr(msg);
+      showToast(msg, true);
+    } finally {
+      setInstallingUpdate(false);
+    }
+  };
+
   const targetLangOptions = languages.filter((l) => l.code !== "auto");
 
   return (
@@ -241,7 +331,14 @@ export function SettingsPage() {
             W
           </span>
           <div>
-            <div className="sidebar-brand-title">Wob</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span className="sidebar-brand-title">Wob</span>
+              {appInfo?.version && (
+                <span className="pill" style={{ fontSize: 10.5, padding: "1px 6px" }}>
+                  v{appInfo.version}
+                </span>
+              )}
+            </div>
             <div className="sidebar-brand-sub">AI 多协议划词翻译</div>
           </div>
         </div>
@@ -278,6 +375,17 @@ export function SettingsPage() {
           onClick={() => setTab("history")}
         >
           <HistoryIcon size={16} /> 历史记录
+        </button>
+        <button
+          className={`nav-item ${tab === "updates" ? "active" : ""}`}
+          onClick={() => setTab("updates")}
+        >
+          <Info size={16} /> 关于与更新
+          {updateInfo?.available && (
+            <span className="pill pill-accent" style={{ marginLeft: "auto" }}>
+              新版本
+            </span>
+          )}
         </button>
 
         <div className="sidebar-footer">
@@ -1102,6 +1210,256 @@ export function SettingsPage() {
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {/* TAB 6: ABOUT & UPDATES */}
+        {tab === "updates" && (
+          <div>
+            <div className="section-header">
+              <div>
+                <h1 className="section-title">关于与软件更新</h1>
+                <p className="section-desc">
+                  查看当前版本信息、检查并一键下载安装新版本。
+                </p>
+              </div>
+              <button
+                className="btn btn-primary"
+                disabled={checkingUpdate || installingUpdate}
+                onClick={() => void handleCheckUpdates()}
+              >
+                {checkingUpdate ? <Loader2 size={14} /> : <RefreshCw size={14} />}
+                {checkingUpdate ? "正在检查..." : "检查更新"}
+              </button>
+            </div>
+
+            <div className="card">
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <span className="brand-dot" style={{ width: 42, height: 42, fontSize: 22, borderRadius: 11 }}>
+                    W
+                  </span>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <strong style={{ fontSize: 17 }}>Wob</strong>
+                      <span className="pill pill-accent">v{appInfo?.version ?? "0.1.0"}</span>
+                      <span className="pill">
+                        {appInfo?.signedEnabled
+                          ? "MyGo 签名增量更新"
+                          : config.updates.githubRepo
+                            ? "GitHub Releases 更新"
+                            : "未配置更新源"}
+                      </span>
+                    </div>
+                    <div className="form-hint" style={{ marginTop: 4 }}>
+                      {appInfo
+                        ? `${appInfo.os}/${appInfo.arch} · ${appInfo.goVersion}`
+                        : "Windows AI 多协议划词翻译"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {appInfo?.rolledBackFrom && (
+                <div className="error-banner" style={{ margin: "12px 0 0" }}>
+                  上次升级到 v{appInfo.rolledBackFrom} 启动异常，已自动回滚到当前稳定版本。
+                </div>
+              )}
+            </div>
+
+            {updateErr && (
+              <div className="error-banner" style={{ margin: "14px 0 0" }}>
+                {updateErr}
+              </div>
+            )}
+
+            {updateInfo && (
+              <div className="card" style={{ marginTop: 14 }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <strong style={{ fontSize: 15 }}>
+                        {updateInfo.available
+                          ? `发现新版本 v${updateInfo.latestVersion}`
+                          : `当前已是最新版本 (v${updateInfo.currentVersion})`}
+                      </strong>
+                      {updateInfo.available && <span className="pill pill-success">可更新</span>}
+                    </div>
+                    <div className="form-hint" style={{ marginTop: 3 }}>
+                      当前版本：v{updateInfo.currentVersion}
+                      {updateInfo.publishedAt
+                        ? ` · 发布于 ${new Date(updateInfo.publishedAt).toLocaleString()}`
+                        : ""}
+                      {updateInfo.assetName
+                        ? ` · 更新包：${updateInfo.assetName} (${formatBytes(updateInfo.assetSize ?? 0)})`
+                        : ""}
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {updateInfo.releaseUrl && (
+                      <button
+                        className="btn"
+                        onClick={() => void Updates.openExternal(updateInfo.releaseUrl!)}
+                      >
+                        <ExternalLink size={14} /> Release 页面
+                      </button>
+                    )}
+                    {updateInfo.available && updateInfo.canAutoInstall && !installResult?.needsRelaunch && (
+                      <button
+                        className="btn btn-primary"
+                        disabled={installingUpdate}
+                        onClick={() => void handleInstallUpdate()}
+                      >
+                        {installingUpdate ? <Loader2 size={14} /> : <Download size={14} />}
+                        {installingUpdate ? "正在下载更新..." : "立即下载并更新"}
+                      </button>
+                    )}
+                    {installResult?.needsRelaunch && (
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => void Updates.relaunch()}
+                      >
+                        <RotateCcw size={14} /> 立即重启生效
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {updateProgress && (
+                  <div style={{ marginTop: 12 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        fontSize: 12,
+                        color: "var(--text-muted)",
+                        marginBottom: 5,
+                      }}
+                    >
+                      <span>{updateProgress.message || "正在更新..."}</span>
+                      <span>
+                        {updateProgress.total > 0
+                          ? `${formatBytes(updateProgress.downloaded)} / ${formatBytes(updateProgress.total)} (${updateProgress.percent.toFixed(0)}%)`
+                          : `${updateProgress.percent.toFixed(0)}%`}
+                      </span>
+                    </div>
+                    <div className="progress-track">
+                      <div
+                        className="progress-fill"
+                        style={{ width: `${Math.min(100, Math.max(0, updateProgress.percent))}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {installResult && (
+                  <div
+                    className="pill pill-success"
+                    style={{ marginTop: 12, padding: "6px 10px", fontSize: 12.5 }}
+                  >
+                    {installResult.message}
+                  </div>
+                )}
+
+                {updateInfo.notes && (
+                  <div style={{ marginTop: 12 }}>
+                    <div className="form-label" style={{ marginBottom: 6 }}>
+                      更新日志
+                    </div>
+                    <div className="release-notes">{updateInfo.notes}</div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="card" style={{ marginTop: 14 }}>
+              <div className="form-grid">
+                <div className="form-field full">
+                  <label className="form-label">GitHub 仓库（用于检查 Releases 更新）</label>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input
+                      className="input"
+                      value={config.updates.githubRepo}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          updates: { ...config.updates, githubRepo: e.target.value },
+                        })
+                      }
+                      placeholder="例如：yourname/Wob 或 https://github.com/yourname/Wob"
+                    />
+                    <button
+                      className="btn"
+                      disabled={saving}
+                      onClick={() => void persistConfig(config, "更新设置已保存")}
+                    >
+                      保存
+                    </button>
+                  </div>
+                  <span className="form-hint">
+                    未启用 MyGo 签名密钥构建时，软件会直接读取该 GitHub 仓库的 Releases 自动检查并下载新版 Wob.exe 或安装程序。
+                  </span>
+                </div>
+              </div>
+
+              <div className="switch-row" style={{ marginTop: 8 }}>
+                <div>
+                  <div className="form-label">启动时自动后台检查更新</div>
+                  <div className="form-hint">
+                    每次启动 5 秒后静默检查一次，有新版本时在侧边栏显示提示角标。
+                  </div>
+                </div>
+                <button
+                  className={`toggle ${config.updates.autoCheck ? "on" : ""}`}
+                  onClick={() =>
+                    void persistConfig({
+                      ...config,
+                      updates: { ...config.updates, autoCheck: !config.updates.autoCheck },
+                    })
+                  }
+                >
+                  <span className="toggle-knob" />
+                </button>
+              </div>
+
+              <div className="switch-row">
+                <div>
+                  <div className="form-label">接收预发布版本 (Pre-release / Beta)</div>
+                  <div className="form-hint">开启后也会检测到带 beta / rc 标记的测试版本。</div>
+                </div>
+                <button
+                  className={`toggle ${config.updates.includePrereleases ? "on" : ""}`}
+                  onClick={() =>
+                    void persistConfig({
+                      ...config,
+                      updates: {
+                        ...config.updates,
+                        includePrereleases: !config.updates.includePrereleases,
+                      },
+                    })
+                  }
+                >
+                  <span className="toggle-knob" />
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </main>
