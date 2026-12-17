@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+.mygo/
+.wob-data/
+*.exe
+*.log
+*.tmp
+
