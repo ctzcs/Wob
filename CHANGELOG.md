@@ -2,6 +2,12 @@
 
 All notable changes to **Wob** will be documented in this file.
 
+## 0.1.1
+
+- Added native **OpenCode Server** protocol (`opencode`) connecting to local or remote `opencode serve` (`/session`, `/event` SSE streaming, `/config/providers` model discovery, Basic Auth, automatic ephemeral session cleanup, and synchronous fallback)
+- Added **OpenCode Zen** preset (`https://opencode.ai/zen/v1`) for OpenCode's hosted gateway
+- Set default GitHub update repository to `ctzcs/Wob`
+
 ## 0.1.0
 
 - Initial Windows release built with MyGo + React + TypeScript (pure Go, zero cgo)
