@@ -5,11 +5,12 @@
 ## 核心特性
 
 - **多协议 AI 聚合引擎**
-  - **OpenAI Chat Completions** (`/v1/chat/completions`)：兼容 DeepSeek（含 `deepseek-reasoner` 思考过程折叠展示）、OpenAI、OpenRouter、硅基流动、通义千问、Kimi、OneAPI / NewAPI 等中转站
+  - **OpenAI Chat Completions** (`/v1/chat/completions`)：兼容 DeepSeek（含 `deepseek-reasoner` 思考过程折叠展示）、OpenAI、OpenCode Zen (`opencode.ai/zen/v1`)、OpenRouter、硅基流动、通义千问、Kimi、OneAPI / NewAPI 等中转站
   - **OpenAI Responses** (`/v1/responses`)
   - **Anthropic Messages** (`/v1/messages`)：支持 Claude 官方与兼容代理、Extended Thinking 思考过程
   - **Google Gemini** (`:streamGenerateContent?alt=sse`)：支持原生流式与思考模型
   - **Ollama Native** (`/api/chat`)：本地模型 NDJSON 流式输出，无需 API Key
+  - **OpenCode Server 原生协议**（`/session`、`/event` SSE、`/config/providers`）：直接连接本地/远程 `opencode serve`（默认 `http://127.0.0.1:4096`），复用 OpenCode 中已配置的所有提供商与模型，支持自动拉取模型与临时会话自动清理
   - **自定义 HTTP 协议**：可配置请求方法、路径、请求头、JSON Body 模板与响应 JSON 路径（支持普通 JSON 与 SSE 流式）
 - **聚合策略**
   - **多模型并行对比**：一次划词同时并发请求多个已启用模型，按卡片流式展示与耗时统计

@@ -39,6 +39,12 @@ export const PROTOCOLS: ProtocolMeta[] = [
     hint: "本地 Ollama 原生 NDJSON 流式协议，无需 API Key",
   },
   {
+    value: "opencode",
+    label: "OpenCode Server (/session & /event)",
+    shortLabel: "OpenCode",
+    hint: "对接本地或远程 opencode serve（默认 http://127.0.0.1:4096），直接复用 OpenCode 中已配置的所有提供商与模型",
+  },
+  {
     value: "custom_http",
     label: "自定义 HTTP (JSON / SSE 模板)",
     shortLabel: "Custom HTTP",

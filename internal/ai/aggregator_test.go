@@ -205,3 +205,128 @@ func TestFallbackAggregation(t *testing.T) {
 		t.Fatalf("unexpected fallback results: %+v", results)
 	}
 }
+
+func TestOpenCodeAdapterStreamingAndModels(t *testing.T) {
+	var deletedSession bool
+	sseConnected := make(chan struct{}, 1)
+	sendSSE := make(chan struct{}, 1)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Basic b3BlbmNvZGU6c2VjcmV0" {
+			t.Errorf("unexpected basic auth header: %q", r.Header.Get("Authorization"))
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/config/providers":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"providers":[{"id":"anthropic","models":{"claude-sonnet-4-5":{}}},{"id":"deepseek","models":[{"id":"deepseek-chat"}]}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/session":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"id":"ses_123"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/event":
+			w.Header().Set("Content-Type", "text/event-stream")
+			flusher, _ := w.(http.Flusher)
+			flusher.Flush()
+			select {
+			case sseConnected <- struct{}{}:
+			default:
+			}
+			<-sendSSE
+			fmt.Fprint(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"p_r\",\"sessionID\":\"ses_123\",\"type\":\"reasoning\",\"text\":\"思考中\"}}}\n\n")
+			flusher.Flush()
+			fmt.Fprint(w, "data: {\"type\":\"message.part.delta\",\"properties\":{\"sessionID\":\"ses_123\",\"partID\":\"p_t\",\"field\":\"text\",\"delta\":\"你好，\"}}\n\n")
+			flusher.Flush()
+			fmt.Fprint(w, "data: {\"type\":\"message.part.delta\",\"properties\":{\"sessionID\":\"ses_123\",\"partID\":\"p_t\",\"field\":\"text\",\"delta\":\"OpenCode\"}}\n\n")
+			flusher.Flush()
+			<-r.Context().Done()
+		case r.Method == http.MethodPost && r.URL.Path == "/session/ses_123/message":
+			<-sseConnected
+			sendSSE <- struct{}{}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"parts":[{"type":"text","text":"你好，OpenCode"}]}`)
+		case r.Method == http.MethodDelete && r.URL.Path == "/session/ses_123":
+			deletedSession = true
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	prov := config.Provider{
+		ID:       "oc-1",
+		Name:     "OpenCode Server",
+		Protocol: config.ProtocolOpenCode,
+		Enabled:  true,
+		BaseURL:  srv.URL,
+		APIKey:   "secret",
+		Model:    "deepseek/deepseek-chat",
+	}
+
+	agg := NewAggregator()
+	models, err := agg.FetchModels(context.Background(), prov)
+	if err != nil {
+		t.Fatalf("FetchModels failed: %v", err)
+	}
+	if len(models) != 2 || models[0] != "anthropic/claude-sonnet-4-5" || models[1] != "deepseek/deepseek-chat" {
+		t.Fatalf("unexpected models: %v", models)
+	}
+
+	results, _, err := agg.Translate(context.Background(), []config.Provider{prov}, TranslateRequest{
+		SessionID:       "sess-oc",
+		Text:            "Hello OpenCode",
+		SourceLang:      "en",
+		TargetLang:      "zh-CN",
+		AggregationMode: config.AggregationParallel,
+	}, nil)
+	if err != nil {
+		t.Fatalf("Translate failed: %v", err)
+	}
+	if len(results) != 1 || results[0].Error != "" {
+		t.Fatalf("unexpected results: %+v", results)
+	}
+	if results[0].Content != "你好，OpenCode" || results[0].Reasoning != "思考中" {
+		t.Fatalf("got (%q, %q), want (%q, %q)", results[0].Content, results[0].Reasoning, "你好，OpenCode", "思考中")
+	}
+	if !deletedSession {
+		t.Fatalf("expected ephemeral session to be deleted after translation")
+	}
+}
+
+func TestOpenCodeAdapterSyncFallback(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/session":
+			fmt.Fprint(w, `{"id":"ses_sync"}`)
+		case r.Method == http.MethodGet && (r.URL.Path == "/event" || r.URL.Path == "/global/event"):
+			http.NotFound(w, r)
+		case r.Method == http.MethodPost && r.URL.Path == "/session/ses_sync/message":
+			fmt.Fprint(w, `{"parts":[{"type":"reasoning","text":"sync-think"},{"type":"text","text":"同步回退译文"}]}`)
+		case r.Method == http.MethodDelete && r.URL.Path == "/session/ses_sync":
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	prov := config.Provider{
+		ID:       "oc-sync",
+		Name:     "OpenCode Sync",
+		Protocol: config.ProtocolOpenCode,
+		Enabled:  true,
+		BaseURL:  srv.URL,
+	}
+	agg := NewAggregator()
+	results, _, err := agg.Translate(context.Background(), []config.Provider{prov}, TranslateRequest{
+		SessionID:  "sess-oc-sync",
+		Text:       "Sync fallback",
+		SourceLang: "en",
+		TargetLang: "zh-CN",
+	}, nil)
+	if err != nil {
+		t.Fatalf("Translate failed: %v", err)
+	}
+	if len(results) != 1 || results[0].Content != "同步回退译文" || results[0].Reasoning != "sync-think" {
+		t.Fatalf("unexpected sync fallback result: %+v", results)
+	}
+}

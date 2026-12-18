@@ -14,6 +14,7 @@ const (
 	ProtocolAnthropic       Protocol = "anthropic"
 	ProtocolGemini          Protocol = "gemini"
 	ProtocolOllama          Protocol = "ollama"
+	ProtocolOpenCode        Protocol = "opencode"
 	ProtocolCustomHTTP      Protocol = "custom_http"
 )
 
@@ -220,6 +221,26 @@ func BuiltinPresets() []ProviderPreset {
 			Description:     "月之暗面 Kimi API（OpenAI Chat 兼容协议）",
 		},
 		{
+			Key:             "opencode-zen",
+			Name:            "OpenCode Zen",
+			Protocol:        ProtocolOpenAIChat,
+			BaseURL:         "https://opencode.ai/zen/v1",
+			DefaultModel:    "big-pickle",
+			SuggestedModels: []string{"big-pickle", "deepseek-v4-flash-free", "gpt-5.2-codex", "claude-sonnet-4-5"},
+			NeedsAPIKey:     true,
+			Description:     "OpenCode 官方 Zen/Console 网关（OpenAI 兼容协议，支持免费模型与按量付费模型，可点击“拉取模型”获取最新列表）",
+		},
+		{
+			Key:             "opencode-serve",
+			Name:            "OpenCode Server",
+			Protocol:        ProtocolOpenCode,
+			BaseURL:         "http://127.0.0.1:4096",
+			DefaultModel:    "",
+			SuggestedModels: []string{"anthropic/claude-sonnet-4-5", "openai/gpt-4.1-mini", "deepseek/deepseek-chat"},
+			NeedsAPIKey:     false,
+			Description:     "连接本地或远程 opencode serve（默认端口 4096），直接复用 OpenCode 中已配置的所有提供商与模型；API Key 栏填 OPENCODE_SERVER_PASSWORD（无密码留空）",
+		},
+		{
 			Key:             "ollama",
 			Name:            "Ollama (本地模型)",
 			Protocol:        ProtocolOllama,
@@ -410,7 +431,7 @@ func (c *AppConfig) Normalize() error {
 			p.Temperature = 2
 		}
 		switch p.Protocol {
-		case ProtocolOpenAIChat, ProtocolOpenAIResponses, ProtocolAnthropic, ProtocolGemini, ProtocolOllama, ProtocolCustomHTTP:
+		case ProtocolOpenAIChat, ProtocolOpenAIResponses, ProtocolAnthropic, ProtocolGemini, ProtocolOllama, ProtocolOpenCode, ProtocolCustomHTTP:
 		default:
 			return fmt.Errorf("provider %q has unsupported protocol %q", p.Name, p.Protocol)
 		}

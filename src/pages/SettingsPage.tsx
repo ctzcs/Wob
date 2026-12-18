@@ -136,7 +136,9 @@ export function SettingsPage() {
       setBlacklistText(cfg.triggers.processBlacklist.join("\n"));
 
       const hasReadyProvider = cfg.providers.some(
-        (p) => p.enabled && (p.apiKey.trim() !== "" || p.protocol === "ollama"),
+        (p) =>
+          p.enabled &&
+          (p.apiKey.trim() !== "" || p.protocol === "ollama" || p.protocol === "opencode"),
       );
       setTab(hasReadyProvider ? "workbench" : "providers");
     });
@@ -597,6 +599,7 @@ export function SettingsPage() {
                 config.providers.map((p, idx) => {
                   const missingKey =
                     p.protocol !== "ollama" &&
+                    p.protocol !== "opencode" &&
                     p.protocol !== "custom_http" &&
                     !p.apiKey.trim() &&
                     !p.baseUrl.includes("127.0.0.1") &&

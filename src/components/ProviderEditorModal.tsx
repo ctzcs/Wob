@@ -262,14 +262,22 @@ export function ProviderEditorModal({
             </div>
 
             <div className="form-field full">
-              <label className="form-label">API Key</label>
+              <label className="form-label">
+                {form.protocol === "opencode" ? "Server 密码 (OPENCODE_SERVER_PASSWORD，可选)" : "API Key"}
+              </label>
               <div style={{ display: "flex", gap: 6 }}>
                 <input
                   className="input"
                   type={showKey ? "text" : "password"}
                   value={form.apiKey}
                   onChange={(e) => setForm({ ...form, apiKey: e.target.value })}
-                  placeholder={form.protocol === "ollama" ? "本地 Ollama 可留空" : "sk-..."}
+                  placeholder={
+                    form.protocol === "ollama"
+                      ? "本地 Ollama 可留空"
+                      : form.protocol === "opencode"
+                        ? "未设置 OPENCODE_SERVER_PASSWORD 时留空（或填 username:password）"
+                        : "sk-..."
+                  }
                 />
                 <button
                   type="button"
@@ -289,7 +297,11 @@ export function ProviderEditorModal({
                   className="input"
                   value={form.model}
                   onChange={(e) => setForm({ ...form, model: e.target.value })}
-                  placeholder="deepseek-chat / claude-sonnet-4-20250514 / gemini-2.5-flash"
+                  placeholder={
+                    form.protocol === "opencode"
+                      ? "providerID/modelID（例如 anthropic/claude-sonnet-4-5，留空使用 OpenCode 默认模型）"
+                      : "deepseek-chat / claude-sonnet-4-20250514 / gemini-2.5-flash"
+                  }
                 />
                 {form.protocol !== "custom_http" && (
                   <button

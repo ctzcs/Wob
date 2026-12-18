@@ -25,6 +25,7 @@ func NewAggregator() *Aggregator {
 			config.ProtocolAnthropic:       AnthropicAdapter{},
 			config.ProtocolGemini:          GeminiAdapter{},
 			config.ProtocolOllama:          OllamaAdapter{},
+			config.ProtocolOpenCode:        OpenCodeAdapter{},
 			config.ProtocolCustomHTTP:      CustomHTTPAdapter{},
 		},
 	}
@@ -331,10 +332,10 @@ func (a *Aggregator) FetchModels(ctx context.Context, p config.Provider) ([]stri
 }
 
 func validateProviderForCall(p config.Provider) error {
-	if strings.TrimSpace(p.BaseURL) == "" && p.Protocol != config.ProtocolOpenAIChat && p.Protocol != config.ProtocolOpenAIResponses && p.Protocol != config.ProtocolAnthropic && p.Protocol != config.ProtocolGemini && p.Protocol != config.ProtocolOllama {
+	if strings.TrimSpace(p.BaseURL) == "" && p.Protocol != config.ProtocolOpenAIChat && p.Protocol != config.ProtocolOpenAIResponses && p.Protocol != config.ProtocolAnthropic && p.Protocol != config.ProtocolGemini && p.Protocol != config.ProtocolOllama && p.Protocol != config.ProtocolOpenCode {
 		return fmt.Errorf("%s 缺少 Base URL", p.Name)
 	}
-	if strings.TrimSpace(p.Model) == "" && p.Protocol != config.ProtocolCustomHTTP {
+	if strings.TrimSpace(p.Model) == "" && p.Protocol != config.ProtocolCustomHTTP && p.Protocol != config.ProtocolOpenCode {
 		return fmt.Errorf("%s 缺少模型名称", p.Name)
 	}
 	switch p.Protocol {
