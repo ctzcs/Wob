@@ -15,6 +15,7 @@ const (
 	ProtocolGemini          Protocol = "gemini"
 	ProtocolOllama          Protocol = "ollama"
 	ProtocolOpenCode        Protocol = "opencode"
+	ProtocolOpenCodeGo      Protocol = "opencode_go"
 	ProtocolCustomHTTP      Protocol = "custom_http"
 )
 
@@ -221,14 +222,24 @@ func BuiltinPresets() []ProviderPreset {
 			Description:     "月之暗面 Kimi API（OpenAI Chat 兼容协议）",
 		},
 		{
-			Key:             "opencode-zen",
-			Name:            "OpenCode Zen",
-			Protocol:        ProtocolOpenAIChat,
-			BaseURL:         "https://opencode.ai/zen/v1",
-			DefaultModel:    "big-pickle",
-			SuggestedModels: []string{"big-pickle", "deepseek-v4-flash-free", "gpt-5.2-codex", "claude-sonnet-4-5"},
+			Key:             "opencode-go",
+			Name:            "OpenCode Go (订阅套餐)",
+			Protocol:        ProtocolOpenCodeGo,
+			BaseURL:         "https://opencode.ai/inference/go/v1",
+			DefaultModel:    "deepseek-v4.1-flash",
+			SuggestedModels: []string{"deepseek-v4.1-flash", "deepseek-v4-pro", "glm-5.4", "kimi-k3.1-pro", "qwen4-max", "minimax-m4", "claude-haiku-5-5", "gpt-5.6-luna", "gemini-4-argon"},
 			NeedsAPIKey:     true,
-			Description:     "OpenCode 官方 Zen/Console 网关（OpenAI 兼容协议，支持免费模型与按量付费模型，可点击“拉取模型”获取最新列表）",
+			Description:     "OpenCode Go 月度订阅套餐（自动按模型路由 OpenAI Chat / Responses / Anthropic / Gemini 协议并适配 temperature 参数，点“拉取模型”获取全部 Go 套餐模型）",
+		},
+		{
+			Key:             "opencode-zen",
+			Name:            "OpenCode Zen (按量网关)",
+			Protocol:        ProtocolOpenCodeGo,
+			BaseURL:         "https://opencode.ai/zen/v1",
+			DefaultModel:    "deepseek-v4.1-flash-free",
+			SuggestedModels: []string{"deepseek-v4.1-flash-free", "mimo-v2.6-flash-free", "big-pickle", "gpt-5.2-codex", "claude-sonnet-4-5"},
+			NeedsAPIKey:     true,
+			Description:     "OpenCode Zen 按量付费 / 免费模型网关（支持自动按模型路由协议，可点击“拉取模型”获取最新列表）",
 		},
 		{
 			Key:             "opencode-serve",
@@ -431,7 +442,7 @@ func (c *AppConfig) Normalize() error {
 			p.Temperature = 2
 		}
 		switch p.Protocol {
-		case ProtocolOpenAIChat, ProtocolOpenAIResponses, ProtocolAnthropic, ProtocolGemini, ProtocolOllama, ProtocolOpenCode, ProtocolCustomHTTP:
+		case ProtocolOpenAIChat, ProtocolOpenAIResponses, ProtocolAnthropic, ProtocolGemini, ProtocolOllama, ProtocolOpenCode, ProtocolOpenCodeGo, ProtocolCustomHTTP:
 		default:
 			return fmt.Errorf("provider %q has unsupported protocol %q", p.Name, p.Protocol)
 		}

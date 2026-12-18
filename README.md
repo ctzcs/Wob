@@ -5,11 +5,12 @@
 ## 核心特性
 
 - **多协议 AI 聚合引擎**
-  - **OpenAI Chat Completions** (`/v1/chat/completions`)：兼容 DeepSeek（含 `deepseek-reasoner` 思考过程折叠展示）、OpenAI、OpenCode Zen (`opencode.ai/zen/v1`)、OpenRouter、硅基流动、通义千问、Kimi、OneAPI / NewAPI 等中转站
+  - **OpenAI Chat Completions** (`/v1/chat/completions`)：兼容 DeepSeek（含 `deepseek-reasoner` 思考过程折叠展示）、OpenAI、OpenRouter、硅基流动、通义千问、Kimi、OneAPI / NewAPI 等中转站
   - **OpenAI Responses** (`/v1/responses`)
   - **Anthropic Messages** (`/v1/messages`)：支持 Claude 官方与兼容代理、Extended Thinking 思考过程
   - **Google Gemini** (`:streamGenerateContent?alt=sse`)：支持原生流式与思考模型
   - **Ollama Native** (`/api/chat`)：本地模型 NDJSON 流式输出，无需 API Key
+  - **OpenCode Go / Zen 智能路由协议**（`https://opencode.ai/inference/go/v1`、`https://opencode.ai/zen/v1`）：原生支持 OpenCode Go 月度订阅套餐与 Zen 网关，自动读取 `/models` 路由每个模型对应的真实协议（Chat Completions / Responses / Anthropic Messages / Gemini）与专属端点，并自动适配 `capabilities.temperature: false` 模型
   - **OpenCode Server 原生协议**（`/session`、`/event` SSE、`/config/providers`）：直接连接本地/远程 `opencode serve`（默认 `http://127.0.0.1:4096`），复用 OpenCode 中已配置的所有提供商与模型，支持自动拉取模型与临时会话自动清理
   - **自定义 HTTP 协议**：可配置请求方法、路径、请求头、JSON Body 模板与响应 JSON 路径（支持普通 JSON 与 SSE 流式）
 - **聚合策略**

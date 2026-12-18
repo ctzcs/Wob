@@ -299,8 +299,10 @@ export function ProviderEditorModal({
                   onChange={(e) => setForm({ ...form, model: e.target.value })}
                   placeholder={
                     form.protocol === "opencode"
-                      ? "providerID/modelID（例如 anthropic/claude-sonnet-4-5，留空使用 OpenCode 默认模型）"
-                      : "deepseek-chat / claude-sonnet-4-20250514 / gemini-2.5-flash"
+                      ? "providerID/modelID（例如 opencode-go/deepseek-v4.1-flash，留空使用 OpenCode 默认模型）"
+                      : form.protocol === "opencode_go"
+                        ? "例如 deepseek-v4.1-flash / claude-haiku-5-5 / gpt-5.6-luna（点右侧拉取全部套餐模型）"
+                        : "deepseek-chat / claude-sonnet-4-20250514 / gemini-2.5-flash"
                   }
                 />
                 {form.protocol !== "custom_http" && (

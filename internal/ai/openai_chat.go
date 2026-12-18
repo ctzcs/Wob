@@ -56,9 +56,9 @@ func (OpenAIChatAdapter) StreamTranslate(ctx context.Context, p config.Provider,
 		},
 		"stream": true,
 	}
-	// Some reasoning models (like o1/o3/o4/deepseek-reasoner) ignore or reject temperature=0;
-	// send temperature unless model looks like an OpenAI o-series reasoning model.
-	if !isOpenAIReasoningModel(p.Model) {
+	// Some reasoning models (like o1/o3/o4) or models with capabilities.temperature=false
+	// reject temperature; omit when Temperature < 0 or model is an OpenAI o-series reasoning model.
+	if p.Temperature >= 0 && !isOpenAIReasoningModel(p.Model) {
 		payload["temperature"] = p.Temperature
 	}
 	for k, v := range p.ExtraBody {

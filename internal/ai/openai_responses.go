@@ -35,7 +35,7 @@ func (OpenAIResponsesAdapter) StreamTranslate(ctx context.Context, p config.Prov
 		"input":        prompt.User,
 		"stream":       true,
 	}
-	if !isOpenAIReasoningModel(p.Model) {
+	if p.Temperature >= 0 && !isOpenAIReasoningModel(p.Model) {
 		payload["temperature"] = p.Temperature
 	}
 	for k, v := range p.ExtraBody {

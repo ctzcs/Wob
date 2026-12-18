@@ -64,9 +64,11 @@ func (GeminiAdapter) StreamTranslate(ctx context.Context, p config.Provider, pro
 				},
 			},
 		},
-		"generationConfig": map[string]any{
+	}
+	if p.Temperature >= 0 {
+		payload["generationConfig"] = map[string]any{
 			"temperature": p.Temperature,
-		},
+		}
 	}
 	for k, v := range p.ExtraBody {
 		payload[k] = v

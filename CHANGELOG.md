@@ -2,6 +2,12 @@
 
 All notable changes to **Wob** will be documented in this file.
 
+## 0.1.2
+
+- Added native **OpenCode Go** plan preset (`https://opencode.ai/inference/go/v1`) and smart multi-protocol `opencode_go` adapter (also powering **OpenCode Zen**)
+- Automatically resolves each model's wire protocol (`chat-completions`, `responses`, `messages`, `generate-content`) and exact per-protocol `base_url` from `/models`
+- Automatically omits `temperature` for models declaring `capabilities.temperature: false` (e.g. `claude-haiku-5-5`, `kimi-k3.1-pro`, `minimax-m4`, `gemini-4-argon`), strips accidental `opencode-go/` prefixes, filters non-chat models out of model discovery, and attaches `x-opencode-session`
+
 ## 0.1.1
 
 - Added native **OpenCode Server** protocol (`opencode`) connecting to local or remote `opencode serve` (`/session`, `/event` SSE streaming, `/config/providers` model discovery, Basic Auth, automatic ephemeral session cleanup, and synchronous fallback)

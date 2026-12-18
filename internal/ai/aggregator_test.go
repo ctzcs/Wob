@@ -330,3 +330,142 @@ func TestOpenCodeAdapterSyncFallback(t *testing.T) {
 		t.Fatalf("unexpected sync fallback result: %+v", results)
 	}
 }
+
+func TestOpenCodeGoAutoRoutingAndCapabilities(t *testing.T) {
+	var srvURL string
+	var gotClaudeHadTemp bool
+	var gotSessionHeader string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/inference/go/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{
+				"data": [
+					{
+						"id": "deepseek-v4.1-flash",
+						"type": "chat",
+						"recommended_api": "chat-completions",
+						"capabilities": {"temperature": true},
+						"api": {"chat-completions": {"base_url": "%s/inference/go/openai/v1"}}
+					},
+					{
+						"id": "gpt-6-luna",
+						"type": "chat",
+						"recommended_api": "responses",
+						"capabilities": {"temperature": true},
+						"api": {"responses": {"base_url": "%s/inference/go/openai/v1"}}
+					},
+					{
+						"id": "claude-haiku-5-5",
+						"type": "chat",
+						"recommended_api": "messages",
+						"capabilities": {"temperature": false},
+						"api": {"messages": {"base_url": "%s/inference/go/anthropic/v1"}}
+					},
+					{
+						"id": "gemini-4-argon",
+						"type": "chat",
+						"recommended_api": "interactions",
+						"capabilities": {"temperature": false},
+						"api": {
+							"interactions": {"base_url": "%s/inference/go/google/v1beta"},
+							"generate-content": {"base_url": "%s/inference/go/google/v1beta"}
+						}
+					},
+					{
+						"id": "text-embedding-3-small",
+						"type": "embedding",
+						"recommended_api": "embeddings",
+						"api": {"embeddings": {"base_url": "%s/inference/go/openai/v1"}}
+					}
+				]
+			}`, srvURL, srvURL, srvURL, srvURL, srvURL, srvURL)
+
+		case r.Method == http.MethodPost && r.URL.Path == "/inference/go/openai/v1/chat/completions":
+			gotSessionHeader = r.Header.Get("x-opencode-session")
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"go-chat\"}}]}\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+
+		case r.Method == http.MethodPost && r.URL.Path == "/inference/go/openai/v1/responses":
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"go-resp\"}\n\n")
+
+		case r.Method == http.MethodPost && r.URL.Path == "/inference/go/anthropic/v1/messages":
+			body := readErrorBody(r.Body)
+			if strings.Contains(body, `"temperature"`) {
+				gotClaudeHadTemp = true
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"go-claude\"}}\n\n")
+
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/inference/go/google/v1beta/models/gemini-4-argon:streamGenerateContent"):
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"go-gemini\"}]}}]}\n\n")
+
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	base := srv.URL + "/inference/go/v1"
+	agg := NewAggregator()
+
+	// 1. ListModels should filter out non-chat (embedding) models
+	models, err := agg.FetchModels(context.Background(), config.Provider{
+		ID:       "go-list",
+		Name:     "OpenCode Go",
+		Protocol: config.ProtocolOpenCodeGo,
+		BaseURL:  base,
+		APIKey:   "oc_test",
+	})
+	if err != nil {
+		t.Fatalf("FetchModels failed: %v", err)
+	}
+	if len(models) != 4 {
+		t.Fatalf("expected 4 chat models (embedding filtered out), got %v", models)
+	}
+
+	// 2. Parallel translation across all 4 routed protocols (including opencode-go/ prefix stripping)
+	providers := []config.Provider{
+		{ID: "g1", Name: "Go DeepSeek", Protocol: config.ProtocolOpenCodeGo, Enabled: true, BaseURL: base, APIKey: "oc_test", Model: "opencode-go/deepseek-v4.1-flash", Temperature: 0.2},
+		{ID: "g2", Name: "Go GPT", Protocol: config.ProtocolOpenCodeGo, Enabled: true, BaseURL: base, APIKey: "oc_test", Model: "gpt-6-luna", Temperature: 0.2},
+		{ID: "g3", Name: "Go Claude", Protocol: config.ProtocolOpenCodeGo, Enabled: true, BaseURL: base, APIKey: "oc_test", Model: "claude-haiku-5-5", Temperature: 0.2},
+		{ID: "g4", Name: "Go Gemini", Protocol: config.ProtocolOpenCodeGo, Enabled: true, BaseURL: base, APIKey: "oc_test", Model: "gemini-4-argon", Temperature: 0.2},
+	}
+
+	results, _, err := agg.Translate(context.Background(), providers, TranslateRequest{
+		SessionID:       "sess-go",
+		Text:            "Hello Go",
+		SourceLang:      "en",
+		TargetLang:      "zh-CN",
+		AggregationMode: config.AggregationParallel,
+	}, nil)
+	if err != nil {
+		t.Fatalf("Translate failed: %v", err)
+	}
+	want := map[string]string{
+		"g1": "go-chat",
+		"g2": "go-resp",
+		"g3": "go-claude",
+		"g4": "go-gemini",
+	}
+	for _, r := range results {
+		if r.Error != "" {
+			t.Fatalf("provider %s error: %s", r.ProviderID, r.Error)
+		}
+		if r.Content != want[r.ProviderID] {
+			t.Fatalf("provider %s got %q, want %q", r.ProviderID, r.Content, want[r.ProviderID])
+		}
+	}
+	if gotClaudeHadTemp {
+		t.Fatalf("expected temperature to be omitted for claude-haiku-5-5 (capabilities.temperature=false)")
+	}
+	if gotSessionHeader == "" {
+		t.Fatalf("expected x-opencode-session header to be sent")
+	}
+}

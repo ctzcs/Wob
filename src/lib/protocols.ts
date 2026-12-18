@@ -39,6 +39,12 @@ export const PROTOCOLS: ProtocolMeta[] = [
     hint: "本地 Ollama 原生 NDJSON 流式协议，无需 API Key",
   },
   {
+    value: "opencode_go",
+    label: "OpenCode Go / Zen 智能路由 (自动适配多协议)",
+    shortLabel: "OpenCode Go",
+    hint: "自动读取 /models 元数据并按模型路由 OpenAI Chat / Responses / Anthropic / Gemini 协议，自动处理不支持 temperature 的模型",
+  },
+  {
     value: "opencode",
     label: "OpenCode Server (/session & /event)",
     shortLabel: "OpenCode",

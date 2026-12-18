@@ -45,14 +45,16 @@ func anthropicModelsEndpoint(baseURL string) string {
 
 func (AnthropicAdapter) StreamTranslate(ctx context.Context, p config.Provider, prompt PromptBundle, cb StreamCallback) error {
 	payload := map[string]any{
-		"model":       p.Model,
-		"max_tokens":  4096,
-		"system":      prompt.System,
-		"temperature": p.Temperature,
-		"stream":      true,
+		"model":      p.Model,
+		"max_tokens": 4096,
+		"system":     prompt.System,
+		"stream":     true,
 		"messages": []map[string]string{
 			{"role": "user", "content": prompt.User},
 		},
+	}
+	if p.Temperature >= 0 {
+		payload["temperature"] = p.Temperature
 	}
 	for k, v := range p.ExtraBody {
 		payload[k] = v
