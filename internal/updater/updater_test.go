@@ -28,7 +28,73 @@ func TestCompareVersions(t *testing.T) {
 	}
 }
 
-func TestCheckGitHubRelease(t *testing.T) {
+func TestCheckGitHubLatestJSONManifest(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/demo/Wob/releases/latest/download/latest.json":
+			_ = json.NewEncoder(w).Encode(releaseManifest{
+				Version:     "0.3.0",
+				Tag:         "v0.3.0",
+				PublishedAt: "2026-12-18T00:00:00Z",
+				ReleaseURL:  "https://github.com/demo/Wob/releases/tag/v0.3.0",
+				Notes:       "## 0.3.0\n- Zero rate limit manifest",
+				Assets: []githubAsset{
+					{Name: "Wob.exe", BrowserDownloadURL: "https://example.com/Wob.exe", Size: 12345},
+				},
+			})
+		default:
+			http.Error(w, "rate limit exceeded", http.StatusForbidden)
+		}
+	}))
+	defer srv.Close()
+
+	eng := NewEngine()
+	eng.webBaseURL = srv.URL
+	eng.apiBaseURL = srv.URL
+
+	info, err := eng.Check(context.Background(), "demo/Wob", false)
+	if err != nil {
+		t.Fatalf("Check via latest.json failed: %v", err)
+	}
+	if !info.Available || info.LatestVersion != "0.3.0" || info.AssetName != "Wob.exe" {
+		t.Fatalf("unexpected manifest UpdateInfo: %+v", info)
+	}
+}
+
+func TestCheckGitHubRedirectFallbackWhenAPI403(t *testing.T) {
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/demo/Wob/releases/latest/download/latest.json":
+			http.NotFound(w, r)
+		case "/demo/Wob/releases/latest":
+			w.Header().Set("Location", srvURL+"/demo/Wob/releases/tag/v0.2.5")
+			w.WriteHeader(http.StatusFound)
+		case "/demo/Wob/releases/download/v0.2.5/Wob.exe":
+			w.Header().Set("Content-Length", "987654")
+			w.WriteHeader(http.StatusOK)
+		default:
+			// Simulate api.github.com returning HTTP 403 rate limit
+			http.Error(w, "API rate limit exceeded", http.StatusForbidden)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	eng := NewEngine()
+	eng.webBaseURL = srv.URL
+	eng.apiBaseURL = srv.URL
+
+	info, err := eng.Check(context.Background(), "demo/Wob", false)
+	if err != nil {
+		t.Fatalf("Check via redirect fallback failed despite API 403: %v", err)
+	}
+	if !info.Available || info.LatestVersion != "0.2.5" || !info.CanAutoInstall || info.AssetName != "Wob.exe" || info.AssetSize != 987654 {
+		t.Fatalf("unexpected redirect UpdateInfo: %+v", info)
+	}
+}
+
+func TestCheckGitHubReleaseAPIFallback(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/demo/Wob/releases/latest" {
 			http.NotFound(w, r)
@@ -48,19 +114,14 @@ func TestCheckGitHubRelease(t *testing.T) {
 	defer srv.Close()
 
 	eng := NewEngine()
+	eng.webBaseURL = srv.URL
 	eng.apiBaseURL = srv.URL
 
 	info, err := eng.Check(context.Background(), "demo/Wob", false)
 	if err != nil {
 		t.Fatalf("Check failed: %v", err)
 	}
-	if !info.Available {
-		t.Fatalf("expected Available=true, got false (cur=%s latest=%s)", info.CurrentVersion, info.LatestVersion)
-	}
-	if info.LatestVersion != "0.2.0" {
-		t.Fatalf("expected LatestVersion=0.2.0, got %s", info.LatestVersion)
-	}
-	if !info.CanAutoInstall || info.AssetName != "Wob.exe" {
-		t.Fatalf("expected Wob.exe auto-install asset, got (%v, %s)", info.CanAutoInstall, info.AssetName)
+	if !info.Available || info.LatestVersion != "0.2.0" || !info.CanAutoInstall || info.AssetName != "Wob.exe" {
+		t.Fatalf("unexpected API UpdateInfo: %+v", info)
 	}
 }

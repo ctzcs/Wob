@@ -2,6 +2,12 @@
 
 All notable changes to **Wob** will be documented in this file.
 
+## 0.1.3
+
+- Fixed `GitHub API 返回 HTTP 403` rate-limit errors during in-app update checks on shared proxy/VPN IPs
+- Added zero-rate-limit update discovery: reads `latest.json` from `github.com/.../releases/latest/download/latest.json` first, falls back to `releases/latest` 302 redirect + `HEAD` asset probe, and only falls back to `api.github.com` as a last resort
+- Updated GitHub Actions release workflow to automatically generate and attach `latest.json` with release notes and asset metadata
+
 ## 0.1.2
 
 - Added native **OpenCode Go** plan preset (`https://opencode.ai/inference/go/v1`) and smart multi-protocol `opencode_go` adapter (also powering **OpenCode Zen**)

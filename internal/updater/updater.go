@@ -72,15 +72,25 @@ type InstallResult struct {
 	Message          string `json:"message"`
 }
 
-// Engine coordinates MyGo's native signed updater with a GitHub Releases API fallback.
+// Engine coordinates MyGo's native signed updater with a zero-rate-limit GitHub Releases updater.
 type Engine struct {
 	apiBaseURL string
+	webBaseURL string
 	httpClient *http.Client
 
 	mu            sync.Mutex
 	pendingSigned *mygo.Update
 	pendingAsset  *githubAsset
 	pendingLatest string
+}
+
+type releaseManifest struct {
+	Version     string        `json:"version"`
+	Tag         string        `json:"tag"`
+	PublishedAt string        `json:"publishedAt"`
+	ReleaseURL  string        `json:"releaseUrl"`
+	Notes       string        `json:"notes"`
+	Assets      []githubAsset `json:"assets"`
 }
 
 type githubAsset struct {
@@ -100,10 +110,11 @@ type githubRelease struct {
 	Assets      []githubAsset `json:"assets"`
 }
 
-// NewEngine creates an updater engine targeting the public GitHub API by default.
+// NewEngine creates an updater engine targeting GitHub Releases (without relying on rate-limited APIs).
 func NewEngine() *Engine {
 	return &Engine{
 		apiBaseURL: "https://api.github.com",
+		webBaseURL: "https://github.com",
 		httpClient: &http.Client{Timeout: 30 * time.Second},
 	}
 }
@@ -237,16 +248,172 @@ func (e *Engine) checkGitHubRelease(ctx context.Context, repo, cur string, inclu
 }
 
 func (e *Engine) fetchGitHubRelease(ctx context.Context, repo string, includePrereleases bool) (*githubRelease, error) {
-	base := strings.TrimRight(e.apiBaseURL, "/")
-	if !includePrereleases {
-		url := fmt.Sprintf("%s/repos/%s/releases/latest", base, repo)
-		rel, err := e.getJSONRelease(ctx, url)
-		if err != nil {
-			return nil, err
+	if includePrereleases {
+		rel, err := e.fetchGitHubAPIPrerelease(ctx, repo)
+		if err == nil {
+			return rel, nil
 		}
+		// If GitHub API returned 403/429 (rate limit), fall through to zero-rate-limit stable endpoints.
+	}
+
+	// Tier 1: Direct release manifest (`latest.json`) on github.com — zero API rate limit.
+	if rel, err := e.fetchReleaseManifest(ctx, repo); err == nil && rel != nil {
 		return rel, nil
 	}
 
+	// Tier 2: Inspect `https://github.com/<repo>/releases/latest` 302 redirect — zero API rate limit.
+	if rel, err := e.fetchLatestViaRedirect(ctx, repo); err == nil && rel != nil {
+		return rel, nil
+	}
+
+	// Tier 3: Fallback to GitHub REST API (subject to 60 req/hr unauthenticated IP rate limit).
+	base := strings.TrimRight(e.apiBaseURL, "/")
+	url := fmt.Sprintf("%s/repos/%s/releases/latest", base, repo)
+	return e.getJSONRelease(ctx, url)
+}
+
+func (e *Engine) fetchReleaseManifest(ctx context.Context, repo string) (*githubRelease, error) {
+	web := strings.TrimRight(e.webBaseURL, "/")
+	if web == "" {
+		return nil, errors.New("webBaseURL empty")
+	}
+	manifestURL := fmt.Sprintf("%s/%s/releases/latest/download/latest.json", web, repo)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, manifestURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "Wob/"+CurrentVersion())
+
+	resp, err := e.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("manifest HTTP %d", resp.StatusCode)
+	}
+
+	var m releaseManifest
+	if err := json.NewDecoder(resp.Body).Decode(&m); err != nil {
+		return nil, err
+	}
+	tag := strings.TrimSpace(m.Tag)
+	if tag == "" && m.Version != "" {
+		tag = "v" + strings.TrimPrefix(strings.TrimSpace(m.Version), "v")
+	}
+	if tag == "" {
+		return nil, errors.New("manifest missing version/tag")
+	}
+	releaseURL := m.ReleaseURL
+	if releaseURL == "" {
+		releaseURL = fmt.Sprintf("%s/%s/releases/tag/%s", web, repo, tag)
+	}
+	return &githubRelease{
+		TagName:     tag,
+		Body:        m.Notes,
+		HTMLURL:     releaseURL,
+		PublishedAt: m.PublishedAt,
+		Assets:      m.Assets,
+	}, nil
+}
+
+func (e *Engine) fetchLatestViaRedirect(ctx context.Context, repo string) (*githubRelease, error) {
+	web := strings.TrimRight(e.webBaseURL, "/")
+	if web == "" {
+		return nil, errors.New("webBaseURL empty")
+	}
+	latestURL := fmt.Sprintf("%s/%s/releases/latest", web, repo)
+
+	noRedirectClient := &http.Client{
+		Timeout: e.httpClient.Timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, latestURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Wob/"+CurrentVersion())
+
+	resp, err := noRedirectClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body.Close()
+
+	if resp.StatusCode < 300 || resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("latest redirect status %d", resp.StatusCode)
+	}
+	loc := strings.TrimSpace(resp.Header.Get("Location"))
+	idx := strings.LastIndex(loc, "/releases/tag/")
+	if idx < 0 {
+		return nil, fmt.Errorf("unexpected redirect location %q", loc)
+	}
+	tag := strings.TrimSpace(loc[idx+len("/releases/tag/"):])
+	if q := strings.IndexByte(tag, '?'); q >= 0 {
+		tag = tag[:q]
+	}
+	tag = strings.Trim(tag, "/")
+	if tag == "" {
+		return nil, errors.New("empty release tag in redirect")
+	}
+
+	ver := strings.TrimPrefix(tag, "v")
+	releaseURL := fmt.Sprintf("%s/%s/releases/tag/%s", web, repo, tag)
+
+	// Probe standard Windows release assets directly on github.com (zero API rate limit).
+	candidateNames := []string{
+		"Wob.exe",
+		fmt.Sprintf("wob-setup-%s-%s.exe", ver, runtime.GOARCH),
+		fmt.Sprintf("wob-setup-%s-amd64.exe", ver),
+	}
+	var assets []githubAsset
+	seen := make(map[string]bool)
+	for _, name := range candidateNames {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		dlURL := fmt.Sprintf("%s/%s/releases/download/%s/%s", web, repo, tag, name)
+		if size, ok := e.probeAssetHEAD(ctx, dlURL); ok {
+			assets = append(assets, githubAsset{
+				Name:               name,
+				BrowserDownloadURL: dlURL,
+				Size:               size,
+			})
+			break
+		}
+	}
+
+	return &githubRelease{
+		TagName: tag,
+		HTMLURL: releaseURL,
+		Assets:  assets,
+	}, nil
+}
+
+func (e *Engine) probeAssetHEAD(ctx context.Context, assetURL string) (int64, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, assetURL, nil)
+	if err != nil {
+		return 0, false
+	}
+	req.Header.Set("User-Agent", "Wob/"+CurrentVersion())
+	resp, err := e.httpClient.Do(req)
+	if err != nil {
+		return 0, false
+	}
+	resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return 0, false
+	}
+	return resp.ContentLength, true
+}
+
+func (e *Engine) fetchGitHubAPIPrerelease(ctx context.Context, repo string) (*githubRelease, error) {
+	base := strings.TrimRight(e.apiBaseURL, "/")
 	url := fmt.Sprintf("%s/repos/%s/releases?per_page=15", base, repo)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -262,6 +429,9 @@ func (e *Engine) fetchGitHubRelease(ctx context.Context, repo string, includePre
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, fmt.Errorf("未找到仓库 %s 或该仓库暂无 Release", repo)
+	}
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		return nil, errors.New("GitHub API 触发匿名限流 (HTTP 403/429)")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("GitHub API 返回 HTTP %d", resp.StatusCode)
